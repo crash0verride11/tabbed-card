@@ -175,6 +175,8 @@ Default Custom Properties:
 | `--mdc-theme-primary`                | `--primary-text-color`     | Color of the activated tab's text, indicator, and ripple.                                                                                                      |
 | `--mdc-tab-text-label-color-default` | `rgba(225, 225, 225, 0.8)` | Color of an unactivated tab label. **_If you want transpareny on the unactivated tabs, you need to use an `rgba` value incorporating the 4th alpha channel._** |
 | `--mdc-typography-button-font-size`  | `14px`                     | Font size of the tab label.                                                                                                                                    |
+| `--mdc-typography-button-text-transform` | `none`                 | Text transform of the tab label. Set to `uppercase` for the Material default.                                                                                  |
+| `--mdc-typography-button-letter-spacing` | `normal`               | Letter spacing of the tab label. The Material default is `0.0892857143em`.                                                                                     |
 
 ```yaml
 type: custom:tabbed-card
