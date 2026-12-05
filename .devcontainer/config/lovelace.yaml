@@ -35,6 +35,62 @@ views:
               show_name: true
               show_icon: true
               show_state: true
+  - title: Segmented
+    cards:
+      - type: custom:tabbed-card
+        options:
+          variant: segmented
+        tabs:
+          - attributes:
+              label: 14 Days
+              icon: mdi:calendar-blank
+            card:
+              type: history-graph
+              hours_to_show: 336
+              entities:
+                - sensor.outside_humidity
+          - attributes:
+              label: 30 Days
+              icon: mdi:calendar-month
+            card:
+              type: history-graph
+              hours_to_show: 720
+              entities:
+                - sensor.outside_humidity
+      - type: custom:tabbed-card
+        options:
+          variant: segmented
+          defaultTabIndex: 1
+        styles:
+          --tabbed-card-segment-active-background: var(--primary-color)
+          --tabbed-card-segment-active-color: var(--text-primary-color)
+          --tabbed-card-segment-active-border-color: transparent
+        tabs:
+          - attributes:
+              label: Button
+              icon: mdi:gesture-tap-button
+              stacked: true
+            card:
+              type: button
+              entity: light.bed_light
+              tap_action:
+                action: toggle
+          - attributes:
+              label: Sensors
+              icon: mdi:thermometer
+              stacked: true
+            card:
+              type: entities
+              entities:
+                - sensor.outside_humidity
+                - sensor.outside_temperature
+          - attributes:
+              label: Thermostat
+              icon: mdi:thermostat
+              stacked: true
+            card:
+              type: thermostat
+              entity: climate.hvac
   - title: Map Second
     cards:
       - type: custom:tabbed-card

@@ -1,7 +1,8 @@
-import { LitElement, html, PropertyValueMap, nothing } from "lit";
+import { LitElement, html, css, PropertyValueMap, nothing } from "lit";
 import { customElement, state, property } from "lit/decorators.js";
 import { styleMap } from "lit/directives/style-map.js";
 import { ifDefined } from "lit/directives/if-defined.js";
+import { classMap } from "lit/directives/class-map.js";
 import {
   getLovelace,
   hasConfigOrEntityChanged,
@@ -31,6 +32,7 @@ interface TabbedCardConfig extends LovelaceCardConfig {
 
 interface options {
   defaultTabIndex?: number;
+  variant?: "tabs" | "segmented";
 }
 
 interface Tab {
@@ -80,6 +82,11 @@ export class TabbedCard extends LitElement {
   public setConfig(config: TabbedCardConfig) {
     if (!config) {
       throw new Error("No configuration.");
+    }
+
+    // only honor defaultTabIndex on first config so editor changes don't reset the selected tab
+    if (!this._config) {
+      this.selectedTabIndex = config.options?.defaultTabIndex ?? 0;
     }
 
     this._config = config;
@@ -153,6 +160,95 @@ export class TabbedCard extends LitElement {
       return html``;
     }
 
+    const tabBar =
+      this._config.options?.variant === "segmented"
+        ? this._renderSegmented()
+        : this._renderTabBar();
+
+    return html`
+      ${tabBar}
+      <section>
+        <article>
+          ${this._tabs.find((_, index) => index == this.selectedTabIndex)?.card}
+        </article>
+      </section>
+    `;
+  }
+
+  private _selectTab(index: number) {
+    this.selectedTabIndex = index;
+  }
+
+  private async _onSegmentKeydown(ev: KeyboardEvent) {
+    const count = this._tabs.length;
+    const current = this.selectedTabIndex;
+    const rtl = getComputedStyle(this).direction === "rtl";
+    let next: number;
+
+    switch (ev.key) {
+      case "ArrowRight":
+        next = rtl ? current - 1 : current + 1;
+        break;
+      case "ArrowLeft":
+        next = rtl ? current + 1 : current - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = count - 1;
+        break;
+      default:
+        return;
+    }
+
+    ev.preventDefault();
+    this._selectTab((next + count) % count);
+    await this.updateComplete;
+    this.renderRoot
+      .querySelector<HTMLButtonElement>(".segment.active")
+      ?.focus();
+  }
+
+  private _renderSegmented() {
+    return html`
+      <div
+        class="segmented"
+        role="tablist"
+        style=${styleMap(this._config.styles || {})}
+        @keydown=${this._onSegmentKeydown}
+      >
+        ${this._tabs.map((tab, index) => {
+          const active = index == this.selectedTabIndex;
+          return html`
+            <button
+              class=${classMap({
+                segment: true,
+                active,
+                stacked: !!tab?.attributes?.stacked,
+                "min-width": !!tab?.attributes?.minWidth,
+              })}
+              role="tab"
+              type="button"
+              aria-selected=${active ? "true" : "false"}
+              tabindex=${active ? 0 : -1}
+              style=${styleMap(tab?.styles || {})}
+              @click=${() => this._selectTab(index)}
+            >
+              ${tab?.attributes?.icon
+                ? html`<ha-icon icon=${tab.attributes.icon}></ha-icon>`
+                : nothing}
+              ${tab?.attributes?.label
+                ? html`<span class="label">${tab.attributes.label}</span>`
+                : nothing}
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  private _renderTabBar() {
     return html`
       <mwc-tab-bar
         @MDCTabBar:activated=${(ev: mwcTabBarEvent) =>
@@ -183,13 +279,115 @@ export class TabbedCard extends LitElement {
             `,
         )}
       </mwc-tab-bar>
-      <section>
-        <article>
-          ${this._tabs.find((_, index) => index == this.selectedTabIndex)?.card}
-        </article>
-      </section>
     `;
   }
+
+  static styles = css`
+    .segmented {
+      display: flex;
+      gap: var(--tabbed-card-segmented-gap, 4px);
+      padding: var(--tabbed-card-segmented-padding, 4px);
+      margin-bottom: var(--tabbed-card-segmented-margin-bottom, 8px);
+      background: var(
+        --tabbed-card-segmented-background,
+        rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06)
+      );
+      border: var(
+        --tabbed-card-segmented-border,
+        var(--ha-card-border-width, 1px) solid
+          var(--ha-card-border-color, var(--divider-color, #e0e0e0))
+      );
+      border-radius: var(
+        --tabbed-card-segmented-border-radius,
+        var(--ha-card-border-radius, 12px)
+      );
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .segmented::-webkit-scrollbar {
+      display: none;
+    }
+
+    .segment {
+      flex: 1 1 0;
+      min-width: max-content;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: var(--tabbed-card-segment-height, 36px);
+      padding: 0 16px;
+      margin: 0;
+      font: inherit;
+      font-size: var(--tabbed-card-segment-font-size, 14px);
+      font-weight: var(
+        --tabbed-card-segment-font-weight,
+        var(--ha-font-weight-medium, 500)
+      );
+      letter-spacing: var(--tabbed-card-segment-letter-spacing, normal);
+      text-transform: var(--tabbed-card-segment-text-transform, none);
+      color: var(--tabbed-card-segment-color, var(--secondary-text-color));
+      background: transparent;
+      border: var(--ha-card-border-width, 1px) solid transparent;
+      border-radius: var(
+        --tabbed-card-segment-border-radius,
+        calc(var(--ha-card-border-radius, 12px) - 4px)
+      );
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        background-color 150ms ease,
+        color 150ms ease,
+        box-shadow 150ms ease,
+        border-color 150ms ease;
+    }
+
+    .segment.min-width {
+      flex: 0 0 auto;
+    }
+
+    .segment.stacked {
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 16px;
+    }
+
+    .segment:hover:not(.active) {
+      color: var(--primary-text-color);
+      background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.04);
+    }
+
+    .segment:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 1px;
+    }
+
+    .segment.active {
+      color: var(--tabbed-card-segment-active-color, var(--primary-color));
+      background: var(
+        --tabbed-card-segment-active-background,
+        var(--ha-card-background, var(--card-background-color, #fff))
+      );
+      border-color: var(
+        --tabbed-card-segment-active-border-color,
+        var(--ha-card-border-color, var(--divider-color, #e0e0e0))
+      );
+      box-shadow: var(
+        --tabbed-card-segment-active-shadow,
+        none
+      );
+    }
+
+    .segment ha-icon {
+      --mdc-icon-size: var(--tabbed-card-segment-icon-size, 20px);
+      flex-shrink: 0;
+    }
+
+    .label {
+      white-space: nowrap;
+    }
+  `;
 }
 
 declare global {

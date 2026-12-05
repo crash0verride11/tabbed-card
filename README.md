@@ -16,6 +16,7 @@ Use [HACS](https://hacs.xyz) or follow this [guide](https://github.com/thomaslov
 type: custom:tabbed-card
 options?:
   defaultTabIndex?: number
+  variant?: tabs | segmented
 styles?:
 attributes?:
   label?: string
@@ -89,11 +90,67 @@ You can apply global and per tab configuration to your card. Global configuratio
 | Property          | Default | Description                    |
 | ----------------- | ------- | ------------------------------ |
 | `defaultTabIndex` | `0`     | tab to display on first render |
+| `variant`         | `tabs`  | `tabs` for the classic material tab bar, `segmented` for a modern segmented control |
 
 ```yaml
 type: custom:tabbed-card
 options:
   defaultTabIndex: 1 # in a 0 based index, the second tab would be the active tab on render
+tabs: ...
+```
+
+### **Segmented Variant**
+
+Set `options.variant: segmented` to render the tabs as a rounded segmented control. The selected tab is raised and uses the theme's `--primary-color`. Attributes and per-tab `styles` work the same way. `stacked` and `minWidth` are supported. `isFadingIndicator` and `isMinWidthIndicator` have no effect because there is no indicator.
+
+```yaml
+type: custom:tabbed-card
+options:
+  variant: segmented
+tabs:
+  - attributes:
+      label: 14 Days
+      icon: mdi:calendar-blank
+    card: ...
+  - attributes:
+      label: 30 Days
+      icon: mdi:calendar-month
+    card: ...
+```
+
+The segmented variant ignores the `--mdc-*` properties below and uses its own custom properties, which you can set under `styles`:
+
+| Name                                       | Default                                         | Description                               |
+| ------------------------------------------ | ----------------------------------------------- | ----------------------------------------- |
+| `--tabbed-card-segmented-background`       | `rgba(var(--rgb-primary-text-color), 0.06)`     | Track background behind the segments.     |
+| `--tabbed-card-segmented-border`           | `var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color))` | Track border. |
+| `--tabbed-card-segmented-border-radius`    | `var(--ha-card-border-radius, 12px)`            | Track corner radius.                      |
+| `--tabbed-card-segmented-padding`          | `4px`                                           | Space between the track and the segments. |
+| `--tabbed-card-segmented-gap`              | `4px`                                           | Space between segments.                   |
+| `--tabbed-card-segmented-margin-bottom`    | `8px`                                           | Space between the control and the card.   |
+| `--tabbed-card-segment-height`             | `36px`                                          | Minimum segment height.                   |
+| `--tabbed-card-segment-border-radius`      | `calc(var(--ha-card-border-radius, 12px) - 4px)` | Segment corner radius.                   |
+| `--tabbed-card-segment-color`              | `var(--secondary-text-color)`                   | Unselected label and icon color.          |
+| `--tabbed-card-segment-active-color`       | `var(--primary-color)`                          | Selected label and icon color.            |
+| `--tabbed-card-segment-active-background`  | `var(--ha-card-background)`                     | Selected segment background.              |
+| `--tabbed-card-segment-active-border-color`| `var(--ha-card-border-color, var(--divider-color))` | Selected segment border color. Width follows `--ha-card-border-width`. |
+| `--tabbed-card-segment-active-shadow`      | `none`                                          | Selected segment shadow.                  |
+| `--tabbed-card-segment-font-size`          | `14px`                                          | Label font size.                          |
+| `--tabbed-card-segment-font-weight`        | `var(--ha-font-weight-medium, 500)`             | Label font weight.                        |
+| `--tabbed-card-segment-text-transform`     | `none`                                          | Label text transform, e.g. `uppercase`.   |
+| `--tabbed-card-segment-letter-spacing`     | `normal`                                        | Label letter spacing.                     |
+| `--tabbed-card-segment-icon-size`          | `20px`                                          | Icon size.                                |
+
+For a filled selected segment:
+
+```yaml
+type: custom:tabbed-card
+options:
+  variant: segmented
+styles:
+  --tabbed-card-segment-active-background: var(--primary-color)
+  --tabbed-card-segment-active-color: var(--text-primary-color)
+  --tabbed-card-segment-active-border-color: transparent
 tabs: ...
 ```
 
