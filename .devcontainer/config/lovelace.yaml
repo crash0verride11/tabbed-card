@@ -91,6 +91,58 @@ views:
             card:
               type: thermostat
               entity: climate.hvac
+  - title: Templates
+    cards:
+      # toggle these to drive the templates below
+      - type: entities
+        title: Controls
+        entities:
+          - light.bed_light
+          - light.ceiling_lights
+          - light.kitchen_lights
+      - type: custom:tabbed-card
+        options:
+          defaultTabIndex: "{{ 1 if is_state('light.bed_light', 'on') else 0 }}"
+        tabs: &template_tabs
+          - attributes:
+              label: "Lights on: {{ states.light | selectattr('state', 'eq', 'on') | list | count }}"
+              icon: "{{ 'mdi:lightbulb-on' if is_state('light.bed_light', 'on') else 'mdi:lightbulb-off' }}"
+            card:
+              type: entities
+              entities:
+                - light.bed_light
+                - light.ceiling_lights
+                - light.kitchen_lights
+          - attributes:
+              label: Bed light on
+              icon: mdi:bed
+            card:
+              type: button
+              entity: light.bed_light
+          - attributes:
+              label: Hidden when ceiling off
+              icon: mdi:eye-off
+              hide: "{{ is_state('light.ceiling_lights', 'off') }}"
+            card:
+              type: button
+              entity: light.ceiling_lights
+          - attributes:
+              label: Disabled when kitchen off
+              icon: mdi:cancel
+              disable: "{{ is_state('light.kitchen_lights', 'off') }}"
+            card:
+              type: button
+              entity: light.kitchen_lights
+          - attributes:
+              label: "{{ broken template"
+              icon: mdi:alert
+            card:
+              type: markdown
+              content: The label template above has a syntax error, so this tab's label should be empty.
+      - type: custom:tabbed-card
+        options:
+          variant: segmented
+        tabs: *template_tabs
   - title: Map Second
     cards:
       - type: custom:tabbed-card

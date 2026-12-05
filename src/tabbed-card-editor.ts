@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   defaultTabIndex: "Default tab",
   label: "Label",
   icon: "Icon",
+  hide: "Hide tab when",
+  disable: "Disable tab when",
   stacked: "Stack icon above label",
   minWidth: "Shrink tab to fit content",
   isFadingIndicator: "Fade indicator instead of sliding",
@@ -32,7 +34,11 @@ const LABELS: Record<string, string> = {
 };
 
 const HELPERS: Record<string, string> = {
-  defaultTabIndex: "Zero-based index of the tab shown when the dashboard loads.",
+  defaultTabIndex:
+    "Zero-based index of the tab shown when the dashboard loads, or a template that renders one.",
+  label: "Text, or a template such as {{ states('sensor.temperature') }}.",
+  hide: "true, or a template that renders true, to remove the tab from the bar.",
+  disable: "true, or a template that renders true, to show the tab greyed out and unclickable.",
   styles: "Map of CSS custom properties, e.g. `--mdc-theme-primary: red`.",
 };
 
@@ -55,7 +61,7 @@ const stylesSchema = (title: string) => ({
   schema: [{ name: "styles", selector: { object: {} } }],
 });
 
-const globalSchema = (variant: Variant, tabCount: number) => [
+const globalSchema = (variant: Variant) => [
   {
     name: "options",
     type: "grid",
@@ -72,12 +78,8 @@ const globalSchema = (variant: Variant, tabCount: number) => [
           },
         },
       },
-      {
-        name: "defaultTabIndex",
-        selector: {
-          number: { min: 0, max: Math.max(0, tabCount - 1), mode: "box" },
-        },
-      },
+      // text rather than number so it can hold a template
+      { name: "defaultTabIndex", selector: { text: {} } },
     ],
   },
   {
@@ -106,6 +108,15 @@ const tabSchema = (variant: Variant) => [
     type: "expandable",
     title: "Tab appearance",
     schema: [{ name: "", type: "grid", schema: attributeToggles(variant) }],
+  },
+  {
+    name: "attributes",
+    type: "expandable",
+    title: "Visibility",
+    schema: [
+      { name: "hide", selector: { template: {} } },
+      { name: "disable", selector: { template: {} } },
+    ],
   },
   stylesSchema("Tab styles"),
 ];
@@ -145,6 +156,34 @@ function withKey<T extends object, K extends keyof T>(
     delete copy[key];
   } else {
     copy[key] = value;
+  }
+  return copy;
+}
+
+/** `hide`/`disable` are edited as template text; show plain booleans as "true"/"false". */
+function conditionsToForm(attributes: TabAttributes = {}): TabAttributes {
+  const copy = { ...attributes };
+  for (const key of ["hide", "disable"] as const) {
+    if (typeof copy[key] === "boolean") {
+      copy[key] = String(copy[key]);
+    }
+  }
+  return copy;
+}
+
+/** Inverse of conditionsToForm: store "true"/"false" as booleans, keep templates as strings. */
+function conditionsFromForm(attributes: TabAttributes = {}): TabAttributes {
+  const copy = { ...attributes };
+  for (const key of ["hide", "disable"] as const) {
+    const value = copy[key];
+    if (typeof value === "string") {
+      const text = value.trim();
+      if (text === "true" || text === "false") {
+        copy[key] = text === "true";
+      } else if (text === "") {
+        delete copy[key];
+      }
+    }
   }
   return copy;
 }
@@ -262,7 +301,7 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
       <ha-form
         .hass=${this.hass}
         .data=${this._globalData()}
-        .schema=${this._globalSchema(variant, tabs.length)}
+        .schema=${this._globalSchema(variant)}
         .computeLabel=${this._computeLabel}
         .computeHelper=${this._computeHelper}
         @value-changed=${this._globalChanged}
@@ -348,7 +387,7 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
 
       <ha-form
         .hass=${this.hass}
-        .data=${{ attributes: tab.attributes ?? {}, styles: tab.styles }}
+        .data=${{ attributes: conditionsToForm(tab.attributes), styles: tab.styles }}
         .schema=${this._tabSchema(variant)}
         .computeLabel=${this._computeLabel}
         .computeHelper=${this._computeHelper}
@@ -381,8 +420,8 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
     return {
       options: {
         variant: "tabs",
-        defaultTabIndex: 0,
         ...config.options,
+        defaultTabIndex: String(config.options?.defaultTabIndex ?? 0),
       },
       attributes: config.attributes ?? {},
       styles: config.styles,
@@ -409,7 +448,13 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
     const options = { ...value.options } as TabbedCardOptions;
     // don't write defaults into the YAML
     if (options.variant === "tabs") delete options.variant;
-    if (!options.defaultTabIndex) delete options.defaultTabIndex;
+    // store plain numbers as numbers; anything else (a template) stays a string
+    const defaultTabIndex = String(options.defaultTabIndex ?? "").trim();
+    if (defaultTabIndex === "" || defaultTabIndex === "0") {
+      delete options.defaultTabIndex;
+    } else if (/^\d+$/.test(defaultTabIndex)) {
+      options.defaultTabIndex = Number(defaultTabIndex);
+    }
 
     let config = this._config!;
     config = withKey(config, "options", prune(options));
@@ -424,7 +469,11 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
     const tabs = [...this._config!.tabs];
 
     let tab = tabs[this._selected];
-    tab = withKey(tab, "attributes", prune<TabAttributes>(value.attributes));
+    tab = withKey(
+      tab,
+      "attributes",
+      prune<TabAttributes>(conditionsFromForm(value.attributes)),
+    );
     tab = withKey(tab, "styles", prune<Styles>(value.styles));
     tabs[this._selected] = tab;
 
