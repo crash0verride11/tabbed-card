@@ -31,10 +31,14 @@ interface RenderedTab {
 
 const DEFAULT_STYLES: Styles = {
   "--mdc-theme-primary": "var(--primary-text-color)", // Color of the activated tab's text, indicator, and ripple.
+  // color-mix() instead of rgba(var(--rgb-*)) so themes that don't define the --rgb-* variants still work
   "--mdc-tab-text-label-color-default":
-    "rgba(var(--rgb-primary-text-color), 0.8)", // Color of an unactivated tab label.
-  "--mdc-tab-color-default": "rgba(var(--rgb-primary-text-color), 0.7)", // Color of an unactivated icon.
+    "color-mix(in srgb, var(--primary-text-color) 80%, transparent)", // Color of an unactivated tab label.
+  "--mdc-tab-color-default":
+    "color-mix(in srgb, var(--primary-text-color) 70%, transparent)", // Color of an unactivated icon.
   "--mdc-typography-button-font-size": "14px",
+  "--mdc-typography-button-text-transform": "none", // mwc uppercases labels by default; HA's own tabs don't.
+  "--mdc-typography-button-letter-spacing": "normal", // mwc's wide tracking is meant for uppercase labels.
 };
 
 @customElement("tabbed-card")
@@ -314,6 +318,17 @@ export class TabbedCard extends LitElement {
   }
 
   static styles = css`
+    /* Center the icon in mwc-tab's 24px icon slot. Without this, ha-icon is
+       inline and sits on the text baseline, which pushes the glyph down. */
+    mwc-tab > ha-icon[slot="icon"] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      line-height: 0;
+    }
+
     .segmented {
       display: flex;
       gap: var(--tabbed-card-segmented-gap, 4px);
@@ -321,7 +336,7 @@ export class TabbedCard extends LitElement {
       margin-bottom: var(--tabbed-card-segmented-margin-bottom, 8px);
       background: var(
         --tabbed-card-segmented-background,
-        rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06)
+        color-mix(in srgb, var(--primary-text-color, #212121) 6%, transparent)
       );
       border: var(
         --tabbed-card-segmented-border,
@@ -386,7 +401,11 @@ export class TabbedCard extends LitElement {
 
     .segment:hover:not(.active) {
       color: var(--primary-text-color);
-      background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.04);
+      background: color-mix(
+        in srgb,
+        var(--primary-text-color, #212121) 4%,
+        transparent
+      );
     }
 
     .segment:focus-visible {
