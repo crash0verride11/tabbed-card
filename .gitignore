@@ -26,3 +26,6 @@ temp
 *.njsproj
 *.sln
 *.sw?
+
+# Claude Code
+CLAUDE.md
