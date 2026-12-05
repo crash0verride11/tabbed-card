@@ -10,6 +10,16 @@ A custom card for home assistant that utilizes tabs to segregate individual card
 
 Use [HACS](https://hacs.xyz) or follow this [guide](https://github.com/thomasloven/hass-config/wiki/Lovelace-Plugins)
 
+## Visual Editor
+
+The card can be configured entirely from the dashboard's visual editor, much like the built-in vertical stack card:
+
+- **Style, default tab, appearance and styles** that apply to every tab are at the top.
+- **The tab strip** lists each tab. Select a tab to edit it, or select **+** to pick a new card and add it as a tab.
+- **For the selected tab** you can set its label, icon, appearance and styles, and edit its card with that card's own visual editor or in YAML. Use the buttons above it to move the tab left or right, duplicate it, or delete it.
+
+Everything the editor writes is plain YAML using the schema below, so you can switch between the visual and code editors at any time.
+
 ## Card Schema
 
 ```yaml
