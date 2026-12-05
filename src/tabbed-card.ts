@@ -3,15 +3,15 @@ import { customElement, state, property } from "lit/decorators.js";
 import { styleMap } from "lit/directives/style-map.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { classMap } from "lit/directives/class-map.js";
+import { keyed } from "lit/directives/keyed.js";
 import {
-  getLovelace,
-  hasConfigOrEntityChanged,
   HomeAssistant,
   LovelaceCard,
   LovelaceCardConfig,
   LovelaceCardEditor,
-  LovelaceConfig,
 } from "custom-card-helpers";
+import { Styles, TabAttributes, TabbedCardConfig } from "./types";
+import { EDITOR_SELECT_EVENT, editorSelectionFor } from "./editor-sync";
 import "./registry-patch.ts";
 import "./tabbed-card-editor";
 import "@material/mwc-tab-bar";
@@ -23,30 +23,19 @@ interface mwcTabBarEvent extends Event {
   };
 }
 
-interface TabbedCardConfig extends LovelaceCardConfig {
-  options?: options;
-  styles?: {};
-  attributes?: {};
-  tabs: Tab[];
+interface RenderedTab {
+  styles?: Styles;
+  attributes?: TabAttributes;
+  card: LovelaceCard;
 }
 
-interface options {
-  defaultTabIndex?: number;
-  variant?: "tabs" | "segmented";
-}
-
-interface Tab {
-  styles?: {};
-  attributes?: {
-    label?: string;
-    icon?: string;
-    isFadingIndicator?: boolean;
-    minWidth?: boolean;
-    isMinWidthIndicator?: boolean;
-    stacked?: boolean;
-  };
-  card: LovelaceCardConfig;
-}
+const DEFAULT_STYLES: Styles = {
+  "--mdc-theme-primary": "var(--primary-text-color)", // Color of the activated tab's text, indicator, and ripple.
+  "--mdc-tab-text-label-color-default":
+    "rgba(var(--rgb-primary-text-color), 0.8)", // Color of an unactivated tab label.
+  "--mdc-tab-color-default": "rgba(var(--rgb-primary-text-color), 0.7)", // Color of an unactivated icon.
+  "--mdc-typography-button-font-size": "14px",
+};
 
 @customElement("tabbed-card")
 export class TabbedCard extends LitElement {
@@ -55,14 +44,10 @@ export class TabbedCard extends LitElement {
   @property() private _helpers: any;
 
   @state() private _config!: TabbedCardConfig;
-  @state() private _tabs!: Tab[];
-  @property() protected _styles = {
-    "--mdc-theme-primary": "var(--primary-text-color)", // Color of the activated tab's text, indicator, and ripple.
-    "--mdc-tab-text-label-color-default":
-      "rgba(var(--rgb-primary-text-color), 0.8)", // Color of an unactivated tab label.
-    "--mdc-tab-color-default": "rgba(var(--rgb-primary-text-color), 0.7)", // Color of an unactivated icon.
-    "--mdc-typography-button-font-size": "14px",
-  };
+  @state() private _tabs!: RenderedTab[];
+  // incremented per _createTabs call so a slow, stale build can't overwrite a newer one
+  private _buildId = 0;
+  @property() protected _styles: Styles = { ...DEFAULT_STYLES };
 
   private async loadCardHelpers() {
     this._helpers = await (window as any).loadCardHelpers();
@@ -83,6 +68,9 @@ export class TabbedCard extends LitElement {
     if (!config) {
       throw new Error("No configuration.");
     }
+    if (!Array.isArray(config.tabs)) {
+      throw new Error("`tabs` must be a list.");
+    }
 
     // only honor defaultTabIndex on first config so editor changes don't reset the selected tab
     if (!this._config) {
@@ -91,18 +79,48 @@ export class TabbedCard extends LitElement {
 
     this._config = config;
 
+    // start from the defaults each time so styles removed in the editor don't linger
     this._styles = {
-      ...this._styles,
+      ...DEFAULT_STYLES,
       ...this._config.styles,
     };
 
-    this.loadCardHelpers();
+    this._applyEditorSelection();
+
+    if (!this._helpers) {
+      this.loadCardHelpers();
+    }
   }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(EDITOR_SELECT_EVENT, this._applyEditorSelection);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener(EDITOR_SELECT_EVENT, this._applyEditorSelection);
+  }
+
+  /** Follows the tab selected in an open editor, if the editor is editing this card's tabs. */
+  private _applyEditorSelection = () => {
+    if (!this._config) {
+      return;
+    }
+    const index = editorSelectionFor(this._config.tabs);
+    if (index !== undefined && index < this._config.tabs.length) {
+      this.selectedTabIndex = index;
+    }
+  };
 
   protected willUpdate(
     _changedProperties: PropertyValueMap<any> | Map<PropertyKey, unknown>,
   ): void {
-    if (_changedProperties.has("_helpers")) {
+    // rebuild when helpers first load, and on every later config change (e.g. from the editor)
+    if (
+      this._helpers &&
+      (_changedProperties.has("_helpers") || _changedProperties.has("_config"))
+    ) {
       this._createTabs(this._config);
     }
     if (_changedProperties.has("hass") && this._tabs?.length) {
@@ -111,6 +129,7 @@ export class TabbedCard extends LitElement {
   }
 
   async _createTabs(config: TabbedCardConfig) {
+    const buildId = ++this._buildId;
     const tabs = await Promise.all(
       config.tabs.map(async (tab) => {
         return {
@@ -121,7 +140,15 @@ export class TabbedCard extends LitElement {
       }),
     );
 
+    if (buildId !== this._buildId) {
+      return;
+    }
+
     this._tabs = tabs;
+
+    if (this.selectedTabIndex >= tabs.length) {
+      this.selectedTabIndex = Math.max(0, tabs.length - 1);
+    }
   }
 
   async _createCard(cardConfig: LovelaceCardConfig) {
@@ -249,12 +276,15 @@ export class TabbedCard extends LitElement {
   }
 
   private _renderTabBar() {
-    return html`
+    // recreated when the tab count changes so activeIndex is applied to the new set of tabs
+    return keyed(
+      this._tabs.length,
+      html`
       <mwc-tab-bar
         @MDCTabBar:activated=${(ev: mwcTabBarEvent) =>
         (this.selectedTabIndex = ev.detail.index)}
         style=${styleMap(this._styles)}
-        activeIndex=${ifDefined(this._config?.options?.defaultTabIndex)}
+        .activeIndex=${this.selectedTabIndex}
       >
         <!-- no horizontal scrollbar shown when tabs overflow in chrome -->
         ${this._tabs.map(
@@ -279,7 +309,8 @@ export class TabbedCard extends LitElement {
             `,
         )}
       </mwc-tab-bar>
-    `;
+    `,
+    );
   }
 
   static styles = css`
