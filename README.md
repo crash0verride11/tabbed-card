@@ -132,7 +132,7 @@ The segmented variant ignores the `--mdc-*` properties below and uses its own cu
 
 | Name                                       | Default                                         | Description                               |
 | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------- |
-| `--tabbed-card-segmented-background`       | `rgba(var(--rgb-primary-text-color), 0.06)`     | Track background behind the segments.     |
+| `--tabbed-card-segmented-background`       | `--primary-text-color` at 6% opacity            | Track background behind the segments.     |
 | `--tabbed-card-segmented-border`           | `var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color))` | Track border. |
 | `--tabbed-card-segmented-border-radius`    | `var(--ha-card-border-radius, 12px)`            | Track corner radius.                      |
 | `--tabbed-card-segmented-padding`          | `4px`                                           | Space between the track and the segments. |
@@ -170,13 +170,14 @@ This card tries to closely match home assistants default tab styles. You can ove
 
 Default Custom Properties:
 
-| Name                                 | Default                    | Description                                                                                                                                                    |
-| ------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--mdc-theme-primary`                | `--primary-text-color`     | Color of the activated tab's text, indicator, and ripple.                                                                                                      |
-| `--mdc-tab-text-label-color-default` | `rgba(225, 225, 225, 0.8)` | Color of an unactivated tab label. **_If you want transpareny on the unactivated tabs, you need to use an `rgba` value incorporating the 4th alpha channel._** |
-| `--mdc-typography-button-font-size`  | `14px`                     | Font size of the tab label.                                                                                                                                    |
-| `--mdc-typography-button-text-transform` | `none`                 | Text transform of the tab label. Set to `uppercase` for the Material default.                                                                                  |
-| `--mdc-typography-button-letter-spacing` | `normal`               | Letter spacing of the tab label. The Material default is `0.0892857143em`.                                                                                     |
+| Name                                     | Default                               | Description                                                                   |
+| ---------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------- |
+| `--mdc-theme-primary`                    | `--primary-text-color`                | Color of the activated tab's text, indicator, and ripple.                     |
+| `--mdc-tab-text-label-color-default`     | `--primary-text-color` at 80% opacity | Color of an unactivated tab label.                                            |
+| `--mdc-tab-color-default`                | `--primary-text-color` at 70% opacity | Color of an unactivated tab icon.                                             |
+| `--mdc-typography-button-font-size`      | `14px`                                | Font size of the tab label.                                                   |
+| `--mdc-typography-button-text-transform` | `none`                                | Text transform of the tab label. Set to `uppercase` for the Material default. |
+| `--mdc-typography-button-letter-spacing` | `normal`                              | Letter spacing of the tab label. The Material default is `0.0892857143em`.    |
 
 ```yaml
 type: custom:tabbed-card
