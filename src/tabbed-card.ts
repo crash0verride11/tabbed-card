@@ -12,6 +12,12 @@ import {
 } from "custom-card-helpers";
 import { Styles, TabAttributes, TabbedCardConfig } from "./types";
 import { EDITOR_SELECT_EVENT, editorSelectionFor } from "./editor-sync";
+import {
+  isTemplate,
+  isTruthy,
+  TemplateSubscriptions,
+  toText,
+} from "./templates";
 import "./registry-patch.ts";
 import "./tabbed-card-editor";
 import "@material/mwc-tab-bar";
@@ -29,6 +35,44 @@ interface RenderedTab {
   card: LovelaceCard;
 }
 
+/** A tab with its templated attributes resolved, as rendered in the tab bar. */
+interface TabView {
+  /** Position in `config.tabs`; selection always uses this, never the position among shown tabs. */
+  index: number;
+  tab: RenderedTab;
+  label: string;
+  icon: string;
+  hidden: boolean;
+  disabled: boolean;
+}
+
+const TEMPLATE_ATTRIBUTES = ["label", "icon", "hide", "disable"] as const;
+
+/** How long to hold the first render for initial template results before rendering anyway. */
+const TEMPLATE_WAIT_MS = 2000;
+
+function collectTemplates(config: TabbedCardConfig, extra?: string): Set<string> {
+  const templates = new Set<string>();
+  const add = (attributes?: TabAttributes) =>
+    TEMPLATE_ATTRIBUTES.forEach((key) => {
+      const value = attributes?.[key];
+      if (isTemplate(value)) {
+        templates.add(value);
+      }
+    });
+  add(config.attributes);
+  config.tabs.forEach((tab) => add(tab?.attributes));
+  if (extra) {
+    templates.add(extra);
+  }
+  return templates;
+}
+
+function toIndex(value: unknown): number | undefined {
+  const index = typeof value === "number" ? value : Number(toText(value).trim());
+  return Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
 const DEFAULT_STYLES: Styles = {
   "--mdc-theme-primary": "var(--primary-text-color)", // Color of the activated tab's text, indicator, and ripple.
   // color-mix() instead of rgba(var(--rgb-*)) so themes that don't define the --rgb-* variants still work
@@ -44,6 +88,9 @@ const DEFAULT_STYLES: Styles = {
 @customElement("tabbed-card")
 export class TabbedCard extends LitElement {
   @property({ attribute: false }) public hass!: HomeAssistant;
+  /** Set by HA in the card editor preview and (via hui-card) while the dashboard is in edit mode. */
+  @property({ type: Boolean }) public preview = false;
+  @property({ type: Boolean }) public editMode = false;
   @property() protected selectedTabIndex = 0;
   @property() private _helpers: any;
 
@@ -52,6 +99,19 @@ export class TabbedCard extends LitElement {
   // incremented per _createTabs call so a slow, stale build can't overwrite a newer one
   private _buildId = 0;
   @property() protected _styles: Styles = { ...DEFAULT_STYLES };
+
+  private _templates = new TemplateSubscriptions(() => this.requestUpdate());
+  /** Set on connect so subscriptions closed on disconnect are reopened. */
+  private _templatesStale = true;
+  /** False until the first template results arrive (or TEMPLATE_WAIT_MS passes), so the bar doesn't jump. */
+  private _ready = false;
+  private _readyTimer?: number;
+  /** A templated `defaultTabIndex` waiting for its first result. */
+  private _pendingDefault?: string;
+  /** Tabs with resolved attributes, rebuilt every update. */
+  private _views: TabView[] = [];
+  /** The views actually shown in the tab bar, in order. */
+  private _shown: TabView[] = [];
 
   private async loadCardHelpers() {
     this._helpers = await (window as any).loadCardHelpers();
@@ -78,7 +138,12 @@ export class TabbedCard extends LitElement {
 
     // only honor defaultTabIndex on first config so editor changes don't reset the selected tab
     if (!this._config) {
-      this.selectedTabIndex = config.options?.defaultTabIndex ?? 0;
+      const defaultTabIndex = config.options?.defaultTabIndex;
+      if (isTemplate(defaultTabIndex)) {
+        this._pendingDefault = defaultTabIndex;
+      } else {
+        this.selectedTabIndex = toIndex(defaultTabIndex) ?? 0;
+      }
     }
 
     this._config = config;
@@ -99,11 +164,18 @@ export class TabbedCard extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener(EDITOR_SELECT_EVENT, this._applyEditorSelection);
+    this._templatesStale = true;
+    this.requestUpdate();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener(EDITOR_SELECT_EVENT, this._applyEditorSelection);
+    this._templates.clear();
+  }
+
+  private get _editing() {
+    return this.preview || this.editMode;
   }
 
   /** Follows the tab selected in an open editor, if the editor is editing this card's tabs. */
@@ -129,6 +201,93 @@ export class TabbedCard extends LitElement {
     }
     if (_changedProperties.has("hass") && this._tabs?.length) {
       this._tabs.forEach((tab) => (tab.card.hass = this.hass));
+    }
+
+    this._updateTemplates(_changedProperties);
+    this._views = (this._tabs ?? []).map((tab, index) => this._viewOf(tab, index));
+    this._ensureSelectable();
+  }
+
+  private _updateTemplates(changed: PropertyValueMap<any> | Map<PropertyKey, unknown>) {
+    if (!this.hass || !this._config || !this.isConnected) {
+      return;
+    }
+
+    // a templated defaultTabIndex is applied once, when its first result arrives
+    if (this._pendingDefault) {
+      const result = this._templates.get(this._pendingDefault);
+      if (result) {
+        const index = toIndex(result.value);
+        // an open editor's selection wins over the default
+        if (index !== undefined && editorSelectionFor(this._config.tabs) === undefined) {
+          this.selectedTabIndex = index;
+        }
+        this._pendingDefault = undefined;
+        this._templatesStale = true; // drop its subscription
+      }
+    }
+
+    const firstHass = changed.has("hass") && !changed.get("hass");
+    if (this._templatesStale || firstHass || changed.has("_config")) {
+      this._templatesStale = false;
+      this._templates.sync(
+        this.hass.connection,
+        collectTemplates(this._config, this._pendingDefault),
+        { user: this.hass.user?.name },
+      );
+    }
+
+    if (!this._ready) {
+      if (!this._templates.pending) {
+        this._ready = true;
+      } else if (this._readyTimer === undefined) {
+        this._readyTimer = window.setTimeout(() => {
+          this._ready = true;
+          this.requestUpdate();
+        }, TEMPLATE_WAIT_MS);
+      }
+    }
+  }
+
+  /** A template's latest value; undefined while pending or on error. Non-templates pass through. */
+  private _resolve(value: unknown): unknown {
+    return isTemplate(value) ? this._templates.get(value)?.value : value;
+  }
+
+  private _viewOf(tab: RenderedTab, index: number): TabView {
+    const attributes = tab.attributes ?? {};
+    return {
+      index,
+      tab,
+      label: toText(this._resolve(attributes.label)),
+      icon: toText(this._resolve(attributes.icon)),
+      hidden: isTruthy(this._resolve(attributes.hide)),
+      disabled: isTruthy(this._resolve(attributes.disable)),
+    };
+  }
+
+  /**
+   * Moves off a selected tab that is hidden or disabled, to the first tab that is neither.
+   * Skipped while editing so the preview can show whichever tab the editor has selected.
+   * TODO: revisit. Jumping to the first available tab is a simple default; remembering the
+   * previous selection, or the nearest neighbour, may be nicer.
+   */
+  private _ensureSelectable() {
+    if (!this._ready || !this._views.length) {
+      return;
+    }
+    if (this.selectedTabIndex >= this._views.length) {
+      this.selectedTabIndex = this._views.length - 1;
+    }
+    if (this._editing) {
+      return;
+    }
+    const current = this._views[this.selectedTabIndex];
+    if (current?.hidden || current?.disabled) {
+      const next = this._views.find((view) => !view.hidden && !view.disabled);
+      if (next) {
+        this.selectedTabIndex = next.index;
+      }
     }
   }
 
@@ -187,7 +346,13 @@ export class TabbedCard extends LitElement {
   }
 
   render() {
-    if (!this.hass || !this._config || !this._helpers || !this._tabs?.length) {
+    if (!this.hass || !this._config || !this._helpers || !this._tabs?.length || !this._ready) {
+      return html``;
+    }
+
+    // while editing, hidden tabs stay in the bar (dimmed) so the tab being edited can be previewed
+    this._shown = this._views.filter((view) => this._editing || !view.hidden);
+    if (!this._shown.length) {
       return html``;
     }
 
@@ -211,17 +376,22 @@ export class TabbedCard extends LitElement {
   }
 
   private async _onSegmentKeydown(ev: KeyboardEvent) {
-    const count = this._tabs.length;
-    const current = this.selectedTabIndex;
+    // move among the shown, enabled tabs only
+    const selectable = this._shown.filter((view) => !view.disabled);
+    const count = selectable.length;
+    if (!count) {
+      return;
+    }
+    const current = selectable.findIndex((view) => view.index === this.selectedTabIndex);
     const rtl = getComputedStyle(this).direction === "rtl";
     let next: number;
 
     switch (ev.key) {
       case "ArrowRight":
-        next = rtl ? current - 1 : current + 1;
+        next = current === -1 ? 0 : rtl ? current - 1 : current + 1;
         break;
       case "ArrowLeft":
-        next = rtl ? current + 1 : current - 1;
+        next = current === -1 ? 0 : rtl ? current + 1 : current - 1;
         break;
       case "Home":
         next = 0;
@@ -234,7 +404,7 @@ export class TabbedCard extends LitElement {
     }
 
     ev.preventDefault();
-    this._selectTab((next + count) % count);
+    this._selectTab(selectable[(next + count) % count].index);
     await this.updateComplete;
     this.renderRoot
       .querySelector<HTMLButtonElement>(".segment.active")
@@ -249,7 +419,8 @@ export class TabbedCard extends LitElement {
         style=${styleMap(this._config.styles || {})}
         @keydown=${this._onSegmentKeydown}
       >
-        ${this._tabs.map((tab, index) => {
+        ${this._shown.map((view) => {
+          const { tab, index } = view;
           const active = index == this.selectedTabIndex;
           return html`
             <button
@@ -258,19 +429,21 @@ export class TabbedCard extends LitElement {
                 active,
                 stacked: !!tab?.attributes?.stacked,
                 "min-width": !!tab?.attributes?.minWidth,
+                "hidden-tab": view.hidden,
               })}
               role="tab"
               type="button"
               aria-selected=${active ? "true" : "false"}
               tabindex=${active ? 0 : -1}
+              ?disabled=${view.disabled}
               style=${styleMap(tab?.styles || {})}
               @click=${() => this._selectTab(index)}
             >
-              ${tab?.attributes?.icon
-                ? html`<ha-icon icon=${tab.attributes.icon}></ha-icon>`
+              ${view.icon
+                ? html`<ha-icon icon=${view.icon}></ha-icon>`
                 : nothing}
-              ${tab?.attributes?.label
-                ? html`<span class="label">${tab.attributes.label}</span>`
+              ${view.label
+                ? html`<span class="label">${view.label}</span>`
                 : nothing}
             </button>
           `;
@@ -279,35 +452,48 @@ export class TabbedCard extends LitElement {
     `;
   }
 
+  private _onTabActivated(ev: mwcTabBarEvent) {
+    const view = this._shown[ev.detail.index];
+    if (!view) {
+      return;
+    }
+    if (view.disabled) {
+      // clicks are blocked with pointer-events; this catches keyboard activation and puts the bar back
+      const bar = ev.target as HTMLElement & { activeIndex: number };
+      const active = this._shown.findIndex((v) => v.index === this.selectedTabIndex);
+      requestAnimationFrame(() => (bar.activeIndex = active));
+      return;
+    }
+    this._selectTab(view.index);
+  }
+
   private _renderTabBar() {
-    // recreated when the tab count changes so activeIndex is applied to the new set of tabs
+    // recreated when the set of shown tabs changes so activeIndex is applied to the new tabs
     return keyed(
-      this._tabs.length,
+      this._shown.map((view) => view.index).join(","),
       html`
       <mwc-tab-bar
-        @MDCTabBar:activated=${(ev: mwcTabBarEvent) =>
-        (this.selectedTabIndex = ev.detail.index)}
+        @MDCTabBar:activated=${this._onTabActivated}
         style=${styleMap(this._styles)}
-        .activeIndex=${this.selectedTabIndex}
+        .activeIndex=${this._shown.findIndex((view) => view.index === this.selectedTabIndex)}
       >
         <!-- no horizontal scrollbar shown when tabs overflow in chrome -->
-        ${this._tabs.map(
-          (tab) =>
+        ${this._shown.map(
+          ({ tab, label, icon, hidden, disabled }) =>
             html`
               <mwc-tab
+                class=${classMap({ "hidden-tab": hidden, disabled })}
+                aria-disabled=${disabled ? "true" : nothing}
                 style=${ifDefined(styleMap(tab?.styles || {}))}
-                label="${tab?.attributes?.label || nothing}"
-                ?hasImageIcon=${tab?.attributes?.icon}
+                label="${label || nothing}"
+                ?hasImageIcon=${!!icon}
                 ?isFadingIndicator=${tab?.attributes?.isFadingIndicator}
                 ?minWidth=${tab?.attributes?.minWidth}
                 ?isMinWidthIndicator=${tab?.attributes?.isMinWidthIndicator}
                 ?stacked=${tab?.attributes?.stacked}
               >
-                ${tab?.attributes?.icon
-                ? html`<ha-icon
-                      slot="icon"
-                      icon="${tab?.attributes?.icon}"
-                    ></ha-icon>`
+                ${icon
+                ? html`<ha-icon slot="icon" icon="${icon}"></ha-icon>`
                 : html``}
               </mwc-tab>
             `,
@@ -327,6 +513,16 @@ export class TabbedCard extends LitElement {
       width: 24px;
       height: 24px;
       line-height: 0;
+    }
+
+    /* Tabs hidden by "hide" stay in the bar while editing, dimmed. */
+    .hidden-tab {
+      opacity: 0.5;
+    }
+
+    mwc-tab.disabled {
+      pointer-events: none;
+      opacity: 0.38;
     }
 
     .segmented {
@@ -399,7 +595,12 @@ export class TabbedCard extends LitElement {
       padding: 6px 16px;
     }
 
-    .segment:hover:not(.active) {
+    .segment:disabled {
+      cursor: default;
+      opacity: 0.38;
+    }
+
+    .segment:hover:not(.active):not(:disabled) {
       color: var(--primary-text-color);
       background: color-mix(
         in srgb,

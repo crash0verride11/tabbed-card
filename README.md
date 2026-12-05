@@ -16,7 +16,7 @@ The card can be configured entirely from the dashboard's visual editor, much lik
 
 - **Style, default tab, appearance and styles** that apply to every tab are at the top.
 - **The tab strip** lists each tab. Select a tab to edit it, or select **+** to pick a new card and add it as a tab.
-- **For the selected tab** you can set its label, icon, appearance and styles, and edit its card with that card's own visual editor or in YAML. Use the buttons above it to move the tab left or right, duplicate it, or delete it.
+- **For the selected tab** you can set its label, icon, appearance, visibility (`hide`/`disable`) and styles, and edit its card with that card's own visual editor or in YAML. Use the buttons above it to move the tab left or right, duplicate it, or delete it.
 
 Everything the editor writes is plain YAML using the schema below, so you can switch between the visual and code editors at any time.
 
@@ -25,12 +25,14 @@ Everything the editor writes is plain YAML using the schema below, so you can sw
 ```yaml
 type: custom:tabbed-card
 options?:
-  defaultTabIndex?: number
+  defaultTabIndex?: number | template
   variant?: tabs | segmented
 styles?:
 attributes?:
-  label?: string
-  icon?: string
+  label?: string | template
+  icon?: string | template
+  hide?: boolean | template
+  disable?: boolean | template
   isFadingIndicator?: boolean
   minWidth?: boolean
   isMinWidthIndicator?: boolean
@@ -40,8 +42,10 @@ tabs:
       type:
     styles?:
     attributes?:
-      label?: string
-      icon?: string
+      label?: string | template
+      icon?: string | template
+      hide?: boolean | template
+      disable?: boolean | template
       isFadingIndicator?: boolean
       minWidth?: boolean
       isMinWidthIndicator?: boolean
@@ -97,10 +101,10 @@ You can apply global and per tab configuration to your card. Global configuratio
 
 ### **Options**
 
-| Property          | Default | Description                    |
-| ----------------- | ------- | ------------------------------ |
-| `defaultTabIndex` | `0`     | tab to display on first render |
-| `variant`         | `tabs`  | `tabs` for the classic material tab bar, `segmented` for a modern segmented control |
+| Property          | Default | Description                                                                          |
+| ----------------- | ------- | ------------------------------------------------------------------------------------ |
+| `defaultTabIndex` | `0`     | Zero-based index of the tab to display on first render. Accepts a [template](#templates). |
+| `variant`         | `tabs`  | `tabs` for the classic material tab bar, `segmented` for a modern segmented control. |
 
 ```yaml
 type: custom:tabbed-card
@@ -195,8 +199,10 @@ See the full list of exposed custom properties: [`<mwc-tab>`](https://github.com
 
 | Name                  | Default | Description                                                     |
 | --------------------- | ------- | --------------------------------------------------------------- |
-| `label`               | `""`    | Text label to display in tab.                                   |
-| `icon`                | `""`    | Home Assistant `mdi:icon` name.                                 |
+| `label`               | `""`    | Text label to display in tab. Accepts a [template](#templates). |
+| `icon`                | `""`    | Home Assistant `mdi:icon` name. Accepts a [template](#templates). |
+| `hide`                | `false` | Removes the tab from the tab bar. `true`, `false` or a [template](#templates). |
+| `disable`             | `false` | Shows the tab greyed out and unclickable. `true`, `false` or a [template](#templates). |
 | `isFadingIndicator`   | `false` | Indicator fades in and out instead of sliding.                  |
 | `minWidth`            | `false` | Shrinks tab as narrow as possible without causing text to wrap. |
 | `isMinWidthIndicator` | `false` | Shrinks indicator to be the size of the content.                |
@@ -268,6 +274,42 @@ tabs:
 ```
 
 ![Local Attributes](assets/local-attributes.png)
+
+### **Templates**
+
+`label`, `icon`, `hide`, `disable` and `options.defaultTabIndex` accept [Home Assistant templates](https://www.home-assistant.io/docs/configuration/templating/). Any value containing `{{`, `{%` or `{#` is rendered by Home Assistant and updates live as the entities it reads change. The template variable `user` holds the name of the logged-in user.
+
+```yaml
+type: custom:tabbed-card
+options:
+  # open on the "Night" tab after sunset
+  defaultTabIndex: "{{ 1 if is_state('sun.sun', 'below_horizon') else 0 }}"
+tabs:
+  - attributes:
+      label: Day
+      icon: mdi:white-balance-sunny
+    card: ...
+  - attributes:
+      label: Night
+      icon: mdi:weather-night
+    card: ...
+  - attributes:
+      label: "Lights ({{ states.light | selectattr('state', 'eq', 'on') | list | count }})"
+      icon: "{{ 'mdi:lightbulb-on' if is_state('light.living_room', 'on') else 'mdi:lightbulb-off' }}"
+    card: ...
+  - attributes:
+      label: Admin
+      hide: "{{ user != 'Alice' }}"
+      disable: "{{ is_state('alarm_control_panel.home', 'armed_away') }}"
+    card: ...
+```
+
+- `hide` and `disable` treat `true`, `on`, `yes` and non-zero numbers as true, ignoring case.
+- A template with an error is logged to the browser console. Its tab is then shown and enabled, with an empty label or icon.
+- The card waits up to two seconds for the first results before it renders, so the tab bar doesn't jump.
+- A templated `defaultTabIndex` is applied once, on load.
+- If the selected tab becomes hidden or disabled, the card switches to the first tab that is neither.
+- While the dashboard is being edited, hidden tabs stay in the bar, dimmed, so you can still preview them.
 
 ## Appreciation
 
