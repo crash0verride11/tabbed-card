@@ -2,7 +2,7 @@
 
 A custom card for home assistant that utilizes tabs to segregate individual cards.
 
-![Tabbed Card](assets/tabbed-card.png)
+<img src="assets/tabbed-card-segmented.png" alt="Tabbed Card, segmented variant" width="531">
 
 ## Installation
 
@@ -112,6 +112,10 @@ options:
   defaultTabIndex: 1 # in a 0 based index, the second tab would be the active tab on render
 tabs: ...
 ```
+
+The default `tabs` variant:
+
+![Tabs variant](assets/tabbed-card.png)
 
 ### **Segmented Variant**
 
