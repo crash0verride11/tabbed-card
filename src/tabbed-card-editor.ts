@@ -188,6 +188,27 @@ function conditionsFromForm(attributes: TabAttributes = {}): TabAttributes {
   return copy;
 }
 
+const TAB_LABEL_MAX = 18;
+const TEMPLATE_PART = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{#[\s\S]*?#\}/g;
+const PLACEHOLDER = "{…}";
+
+/**
+ * Short label for the editor's tab strip: templates become `{…}` and long labels are cut to
+ * TAB_LABEL_MAX characters. Falls back to "Tab N" when the label is empty or only templates.
+ */
+function editorTabLabel(label: string | undefined, index: number): string {
+  const text = (label ?? "").replace(TEMPLATE_PART, PLACEHOLDER).trim();
+  if (!text.split(PLACEHOLDER).join("").trim()) {
+    return `Tab ${index + 1}`;
+  }
+  if (text.length <= TAB_LABEL_MAX) {
+    return text;
+  }
+  // don't leave half a placeholder at the cut
+  const cut = text.slice(0, TAB_LABEL_MAX - 1).replace(/\{…?$/, "").trimEnd();
+  return `${cut}…`;
+}
+
 let haComponentsPromise: Promise<void> | undefined;
 
 /**
@@ -320,7 +341,8 @@ export class TabbedCardEditor extends LitElement implements LovelaceCardEditor {
                 ${tabs.map(
                   (tab, i) => html`
                     <mwc-tab
-                      .label=${tab.attributes?.label || `Tab ${i + 1}`}
+                      .label=${editorTabLabel(tab.attributes?.label, i)}
+                      title=${tab.attributes?.label || nothing}
                     ></mwc-tab>
                   `,
                 )}
